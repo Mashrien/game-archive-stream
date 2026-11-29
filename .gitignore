@@ -1,0 +1,10 @@
+/target/
+/local-results/
+/local-fixtures/
+**/target/
+**/results/
+*.key
+*.pem
+.env
+.env.*
+!.env.example
