@@ -64,16 +64,3 @@ Each `Textures` record supplies these fields:
 Chunk codec 0 is stored and 8 is zlib. The benchmark checks recorded metadata against source tables before timed work; it does not discover a replacement dataset. The pixel processor supports BC4, BC5, and BC7 conversion for this baseline.
 
 Validation includes engine tests for processed output and stable buffers, pixel/layout/upload CPU tests, independent full-image decoding comparisons across the selected formats/dimensions, and all 64 GPU readbacks. Source provenance and license details appear in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
-
-## Optional half-resolution output
-
-Pass `--half-above 512x768` for a width/height threshold,
-`--half-above 393216` for an integer total-pixel threshold, or
-`--half-above 0.5` for floating-point megapixels (decimal millions of pixels).
-Oversized textures are box-filtered once to half width and half height on the
-existing decoder worker, before publication to the output buffers. Destination
-image dimensions and output byte counts follow the reduced size. Without the
-option, the frozen full-resolution workload is unchanged. Original stored/input
-byte counts do not shrink; cache and GPU benchmark results describe the selected
-output policy. Source hashes for the original workload do not describe resized
-pixels. See the root README for rounding, color-channel and SIMD behavior.

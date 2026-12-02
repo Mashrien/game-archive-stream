@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use game_archive_stream::processor::{OutputProcessor, ProcessorScratch};
-use game_archive_stream::{Entry, Pool, PoolOptions, ReadAt, Source, Stream, TextureOptions};
+use game_archive_stream::{Entry, Pool, PoolOptions, ReadAt, Source, Stream};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -249,7 +249,6 @@ fn run_pass(
     pool: &Pool,
     name: &str,
     mut gpu: Option<&mut Uploader>,
-    texture_options: TextureOptions,
 ) -> Result<PassResult> {
     let counters = Arc::new(Counters::default());
     let mut active = Vec::<Active>::new();
@@ -264,34 +263,28 @@ fn run_pass(
     let mut metrics: Vec<_> = data
         .textures
         .iter()
-        .map(|request| -> Result<TextureResult> {
-            let dimensions = pixels::flat_dimensions(request, texture_options)?;
-            Ok(TextureResult {
-                id: request.id.clone(),
-                width: dimensions.width,
-                height: dimensions.height,
-                source_dxgi: request.dxgi,
-                output_dxgi: pixels::flat_format(request),
-                stored_bytes: request.stored_bytes,
-                archive_decoded_bytes: request.decoded_bytes,
-                flat_bytes: pixels::flat_size_with_options(request, texture_options)? as u64,
-                request_ms: 0.0,
-                source_decoded_ms: 0.0,
-                first_flat_chunk_ms: None,
-                output_complete_ms: None,
-                gpu_complete_ms: None,
-                conversion_cpu_ms: 0.0,
-                sha256: None,
-            })
+        .map(|request| TextureResult {
+            id: request.id.clone(),
+            width: request.width,
+            height: request.height,
+            source_dxgi: request.dxgi,
+            output_dxgi: pixels::flat_format(request),
+            stored_bytes: request.stored_bytes,
+            archive_decoded_bytes: request.decoded_bytes,
+            flat_bytes: pixels::flat_size(request) as u64,
+            request_ms: 0.0,
+            source_decoded_ms: 0.0,
+            first_flat_chunk_ms: None,
+            output_complete_ms: None,
+            gpu_complete_ms: None,
+            conversion_cpu_ms: 0.0,
+            sha256: None,
         })
-        .collect::<Result<_>>()?;
+        .collect();
     if let Some(gpu) = &mut gpu {
         for (index, request) in data.textures.iter().enumerate() {
-            let handle = gpu.create_texture(
-                metrics[index].width,
-                metrics[index].height,
-                pixels::flat_format(request),
-            )?;
+            let handle =
+                gpu.create_texture(request.width, request.height, pixels::flat_format(request))?;
             ensure!(handle.0 == index, "image identity mismatch");
         }
     }
@@ -310,7 +303,7 @@ fn run_pass(
             };
             let stage = Arc::new(StageStats::default());
             let processor = Box::new(MeasuredProcessor {
-                inner: pixels::processor_with_options(request, texture_options)?,
+                inner: pixels::processor(request),
                 stats: stage.clone(),
                 batch_start: started,
             });
@@ -490,30 +483,11 @@ fn run_pass(
 
 fn main() -> Result<()> {
     let mut arguments: Vec<_> = std::env::args_os().skip(1).collect();
-    let mut texture_options = TextureOptions::default();
-    if let Some(at) = arguments.iter().position(|arg| arg == "--half-above") {
-        let threshold = arguments
-            .get(at + 1)
-            .context("--half-above requires WxH, integer pixels, or floating megapixels")?
-            .to_str()
-            .context("texture threshold must be UTF-8")?;
-        texture_options = if let Some((w, h)) = threshold.split_once(['x', 'X']) {
-            TextureOptions::new(game_archive_stream::TextureSize::new(
-                w.parse()?,
-                h.parse()?,
-            ))?
-        } else if threshold.contains(['.', 'e', 'E']) {
-            TextureOptions::new(threshold.parse::<f64>()?)?
-        } else {
-            TextureOptions::new(threshold.parse::<i32>()?)?
-        };
-        arguments.drain(at..at + 2);
-    }
     let validate_only = arguments.iter().any(|arg| arg == "--validate-only");
     arguments.retain(|arg| arg != "--validate-only");
     ensure!(
         (2..=4).contains(&arguments.len()),
-        "usage: texture-stream-bench <source-root> <private-manifest.json> [results-dir] [gpu-name] [--validate-only] [--half-above WxH|pixels|megapixels]"
+        "usage: texture-stream-bench <source-root> <private-manifest.json> [results-dir] [gpu-name] [--validate-only]"
     );
     let source_root = PathBuf::from(&arguments[0]);
     let manifest = PathBuf::from(&arguments[1]);
@@ -523,13 +497,7 @@ fn main() -> Result<()> {
         .unwrap_or_else(|| "results".into());
     let data = dataset::load(&source_root, &manifest)?;
     if validate_only {
-        let bytes: usize = data
-            .textures
-            .iter()
-            .map(|r| pixels::flat_size_with_options(r, texture_options))
-            .collect::<io::Result<Vec<_>>>()?
-            .into_iter()
-            .sum();
+        let bytes: usize = data.textures.iter().map(pixels::flat_size).sum();
         println!(
             "manifest_valid=true textures={} flat_bytes={bytes}",
             data.textures.len()
@@ -544,13 +512,7 @@ fn main() -> Result<()> {
     let gpu_name = gpu_name.to_str().context("GPU name must be UTF-8")?;
     std::fs::create_dir_all(&destination)?;
     let pool = Pool::initialize(PoolOptions::default())?;
-    let flat_bytes: usize = data
-        .textures
-        .iter()
-        .map(|r| pixels::flat_size_with_options(r, texture_options))
-        .collect::<io::Result<Vec<_>>>()?
-        .into_iter()
-        .sum();
+    let flat_bytes: usize = data.textures.iter().map(pixels::flat_size).sum();
     ensure!(
         flat_bytes <= 1024 * 1024 * 1024,
         "texture data exceeds GPU budget"
@@ -566,21 +528,9 @@ fn main() -> Result<()> {
     let mut passes = Vec::new();
     let hints = evict_selected_ranges(&data)?;
     println!("starting=cache-advised-output-only cache_hint_ranges={hints}");
-    passes.push(run_pass(
-        &data,
-        pool,
-        "cache-advised-output-only",
-        None,
-        texture_options,
-    )?);
+    passes.push(run_pass(&data, pool, "cache-advised-output-only", None)?);
     println!("starting=warm-output-only");
-    passes.push(run_pass(
-        &data,
-        pool,
-        "warm-output-only",
-        None,
-        texture_options,
-    )?);
+    passes.push(run_pass(&data, pool, "warm-output-only", None)?);
     println!("initializing=headless-vulkan device={gpu_name}");
     let mut gpu = Uploader::new(gpu_name, 12, pool.options().buffer_size)?;
     println!("starting=warm-output-plus-vram device={}", gpu.device_name);
@@ -589,7 +539,6 @@ fn main() -> Result<()> {
         pool,
         "warm-output-plus-vram",
         Some(&mut gpu),
-        texture_options,
     )?);
     let result = serde_json::json!({
         "workers":pool.options().workers,"output_buffers":pool.options().output_buffers,
