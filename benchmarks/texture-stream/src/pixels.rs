@@ -31,6 +31,37 @@ pub fn processor(request: &TextureRequest) -> Box<dyn OutputProcessor> {
     })
 }
 
+/// Output geometry for callers allocating the destination/GPU image.
+pub fn flat_dimensions(
+    request: &TextureRequest,
+    options: game_archive_stream::TextureOptions,
+) -> io::Result<game_archive_stream::TextureSize> {
+    options.output_dimensions(game_archive_stream::TextureSize::new(
+        request.width,
+        request.height,
+    ))
+}
+pub fn flat_size_with_options(
+    request: &TextureRequest,
+    options: game_archive_stream::TextureOptions,
+) -> io::Result<usize> {
+    let dimensions = flat_dimensions(request, options)?;
+    (dimensions.width as usize)
+        .checked_mul(dimensions.height as usize)
+        .and_then(|n| n.checked_mul(channels(request.dxgi)))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "texture output size overflow"))
+}
+pub fn processor_with_options(
+    request: &TextureRequest,
+    options: game_archive_stream::TextureOptions,
+) -> io::Result<Box<dyn OutputProcessor>> {
+    options.wrap_processor(
+        processor(request),
+        game_archive_stream::TextureSize::new(request.width, request.height),
+        channels(request.dxgi),
+    )
+}
+
 fn channels(dxgi: u32) -> usize {
     match dxgi {
         80 => 1,

@@ -98,6 +98,50 @@ cargo run --release --example stream_rpf -- /path/to/archive.rpf /path/to/suppor
 
 Rust 2024, declared minimum 1.98; locally validated with Rust 1.99 on Linux. `flate2` uses the Rust `zlib-rs` backend with runtime CPU feature detection. AES, SHA-256, and NTFS dependencies are Rust implementations. `Cargo.lock` pins dependencies. No native compression library, platform SDK tool, or reference checkout is required at runtime. Windows execution remains unverified.
 
+## Half-size texture output
+
+Initialize one reusable texture policy with any of these threshold types:
+
+```rust
+use game_archive_stream::texture::{size, TextureOptions};
+
+let by_dimensions = TextureOptions::new(size(512, 768))?;
+let by_pixels = TextureOptions::new(393_216i32)?;
+let by_megapixels = TextureOptions::new(0.5f64)?; // 500,000 pixels, not bytes
+# Ok::<(), std::io::Error>(())
+```
+
+A size threshold triggers when **either** source dimension is larger. Integer and
+floating thresholds compare total pixel area; one megapixel is 1,000,000 pixels.
+Equality does not trigger resizing. Thresholds must be positive and finite.
+`TextureOptions::default()` leaves resolution unchanged.
+
+Call `options.output_dimensions(source_size)` before allocating a destination.
+Wrap a flat R8/RG8/RGBA8 format decoder with
+`options.wrap_processor(decoder, source_size, channel_count)` and submit that
+processor through `Pool::stream_processed` or `stream_processed_to`. The outer
+processor advertises the final reduced byte count; the output queue receives only
+those reduced texels, with the existing ordered offsets and buffer leases.
+Archive bytes alone have no image dimensions: the format decoder must supply them.
+
+The filter halves **both** dimensions exactly once, even if the result is still
+above the threshold. Odd dimensions round down, with a minimum of one pixel; the
+unpaired trailing row/column is dropped, and single-pixel axes are retained.
+Each output channel is the rounded arithmetic average of its 2x2 source samples.
+Filtering uses stored channel values, including sRGB-encoded values and alpha;
+it does not perform gamma conversion or normal-map renormalization.
+
+AVX-512 or AVX2 row filtering is selected once per processor from the persisted
+startup policy, with a scalar fallback. Worker scratch reuses two source rows and
+one reduced row; it does not allocate a second full-resolution flat image. Original
+archive reads and decompression still occur before reduction.
+
+The typed texture example exposes `pixels::processor_with_options`,
+`flat_dimensions`, and `flat_size_with_options`, and accepts
+`--half-above 512x768`, `--half-above 393216`, or `--half-above 0.5`.
+Its output metrics and GPU image allocation use the reduced geometry. Raw generic
+archive streaming is unchanged, and no resizing is enabled without a threshold.
+
 ## CPU acceleration
 
 All available acceleration implementations are compiled by default, including

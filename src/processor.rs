@@ -9,6 +9,8 @@ use std::io::{self, Write};
 pub struct ProcessorScratch {
     pub storage: Vec<u8>,
     pub row: Vec<u8>,
+    /// Reusable row workspace for optional texture reduction.
+    pub reduction: Vec<u8>,
 }
 
 /// Output transformation for a known resource format. Push may write output
