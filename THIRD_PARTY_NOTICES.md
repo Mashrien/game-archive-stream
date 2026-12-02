@@ -57,3 +57,16 @@ The benchmark uses the pure Rust `texture2ddecoder` dependency for BC7 decoding.
 Dependency source packages include their own license notices. Neither the MIT
 grant for our original code nor the combined library's GPL-3.0-only declaration
 replaces those licenses.
+
+## Vendored runtime-dispatch compression backend
+
+`vendor/zlib-rs` contains zlib-rs 0.6.9 by the Trifecta Tech Foundation, under
+its retained zlib license (`vendor/zlib-rs/LICENSE`). Local modifications add
+cached startup policy/dispatch and runtime-gated AVX-512/VNNI/VPCLMUL paths;
+see `vendor/zlib-rs/LOCAL_CHANGES.md`. The new runtime policy extension is MIT;
+upstream routines retain their original license.
+
+`vendor/flate2` contains flate2 1.1.11 under its retained MIT OR Apache-2.0
+licenses. Its only modification routes the zlib-rs dependency to the adjacent
+vendored implementation, so downstream users receive the same dispatch behavior.
+These third-party sources are not covered by the original-project-code MIT grant.

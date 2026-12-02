@@ -587,6 +587,7 @@ struct WorkerState {
 
 impl WorkerState {
     fn new(size: usize) -> Self {
+        crate::acceleration::acceleration();
         Self {
             input: vec![0; size],
             output: vec![0; size],

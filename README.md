@@ -100,32 +100,53 @@ Rust 2024, declared minimum 1.98; locally validated with Rust 1.99 on Linux. `fl
 
 ## CPU acceleration
 
-Default builds remain portable. The Rust `zlib-rs` backend selects AVX2/BMI1/BMI2
-inflate and Adler-32 routines on supported x86 CPUs, with generic fallbacks.
-AES uses the `aes` crate's runtime AES-NI dispatch; XVD/XVC decrypts eight blocks
-at a time to expose independent AES rounds and uses whole-word XTS tweak updates.
-The existing SHA-256 dependency also detects supported CPU instructions.
-Memory copies and clearing remain standard Rust operations so the compiler and
-platform memory routines can choose their optimized implementations.
+All available acceleration implementations are compiled by default, including
+AVX-512. Ordinary builds select the best supported implementation at runtime;
+no `target-cpu=native` or Cargo feature opt-in is required. CPU/OS detection is
+cached once for the process. The inflate and Adler-32 function pointers are
+selected once, then reused; hot-path calls do not repeat CPUID or capability
+selection. CRC routines read the cached snapshot.
 
-For a release build specialized to the current machine:
+Creating a pool or synchronous decoder initializes dispatch automatically.
+Applications may initialize it explicitly at startup and restrict decompression
+SIMD/checksum instructions before the first decoder or compression-backend use:
 
-```sh
-./scripts/build-native.sh
+```rust,no_run
+use game_archive_stream::{AccelerationOptions, SimdPolicy, initialize_acceleration};
+
+// Default: every compiled instruction path supported by this CPU and OS.
+let cpu = initialize_acceleration(AccelerationOptions::default())?;
+println!("selected acceleration: {:?}", cpu.enabled);
+
+// Alternative startup policies (choose one, before the default is initialized):
+// initialize_acceleration(AccelerationOptions {
+//     simd: SimdPolicy::UpTo256, // disable AVX-512; retain AVX2 where available
+//     ..Default::default()
+// })?;
+// initialize_acceleration(AccelerationOptions::portable())?;
+# Ok::<(), std::io::Error>(())
 ```
 
-This helper builds with `-C target-cpu=native` and `--features avx512` for the
-library and dependencies. On capable x86 machines, the optional backend includes
-AVX-512 checksum paths as well as AVX2/BMI paths. Enabling the Cargo feature alone
-does not force AVX-512 instructions: relevant compiler target features are also
-required. Other architectures use their supported backend paths.
+The policy is immutable: repeated identical initialization succeeds; conflicting
+later options return `AlreadyExists`. `acceleration()` returns the persisted
+options, detected hardware, and enabled paths. `portable()` disables decompression
+SIMD and hardware CRC; it does not disable the AES/SHA crates' independently cached
+hardware dispatch. Masks never enable an unsupported instruction.
 
-Native-build binaries must run only on CPUs supporting the instructions used at
-build time. Use ordinary `cargo build --release` for portable distribution.
-When consuming the library, the final application's release profile and compiler
-flags control optimization; build its dependency graph with the same flags for
-native specialization. Wider vectors are workload-dependent, not a promise of
-higher throughput. This change does not add read-helper threads or alter pool limits.
+On x86, default paths include AVX2/BMI inflate, AVX-512/VNNI Adler-32, and
+PCLMUL/VPCLMUL CRC where supported, with narrower or scalar fallbacks. AES uses
+cached AES-NI detection and batched XVD/XVC decryption; SHA-256 also has cached
+hardware detection. ARM uses supported NEON/CRC paths. Standard memory operations
+remain optimized by the compiler/platform. Pool sizes and threading are unchanged.
+
+The pinned, minimally modified `vendor/zlib-rs` backend supplies persistent dispatch;
+`vendor/flate2` routes to that backend even when this library is a dependency.
+Upstream licenses and local modification records are retained in each directory.
+`--no-default-features` omits AVX-512 implementations while retaining runtime
+selection among the remaining paths. The existing `./scripts/build-native.sh`
+remains optional; native-compiled binaries can contain CPU-specific instructions
+outside dispatch and must not be distributed to less capable CPUs. For portable
+binaries with runtime fallback, use ordinary `cargo build --release`.
 
 ## Support and verification
 
