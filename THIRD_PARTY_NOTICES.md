@@ -1,6 +1,10 @@
 # Third-party notices and source provenance
 
-This repository is distributed under **GPL-3.0-only**; see [LICENSE](LICENSE).
+Original code authored for this project is offered under **MIT**; see
+[LICENSE-MIT](LICENSE-MIT). Third-party code and upstream-derived portions retain
+their existing licenses. In particular, the RPF9 adaptation and applicable
+upstream-derived texture code remain **GPL-3.0-only**. The combined library as
+shipped is distributed under **GPL-3.0-only**; see [LICENSE](LICENSE).
 Original archive payloads, executable material, and content keys are not included.
 Names and links below identify upstream sources for attribution and reproducible provenance.
 
@@ -32,7 +36,7 @@ it does not include upstream assets or key material.
 
 ## XVD/XVC format research
 
-The XVD/XVC adapter is original Rust source under this repository's GPL-3.0-only
+The XVD/XVC adapter is original Rust source offered under this project's MIT
 license. Format facts and observed algorithms were researched in
 [emoose/xvdtool](https://github.com/emoose/xvdtool/tree/6fc28862cc5fb711843c0e717101ce4034acf805),
 commit `6fc28862cc5fb711843c0e717101ce4034acf805`, particularly `XVDStructs.cs`,
@@ -50,5 +54,6 @@ Library and standalone-benchmark dependencies remain separate Cargo packages
 under their respective licenses. Their package identities and versions are
 recorded in `Cargo.toml`, `Cargo.lock`, and the benchmark's corresponding files.
 The benchmark uses the pure Rust `texture2ddecoder` dependency for BC7 decoding.
-Dependency source packages include their own license notices; the repository's
-GPL-3.0-only declaration does not replace those licenses.
+Dependency source packages include their own license notices. Neither the MIT
+grant for our original code nor the combined library's GPL-3.0-only declaration
+replaces those licenses.

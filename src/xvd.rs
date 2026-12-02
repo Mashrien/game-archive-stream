@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 // Original Rust implementation. XVD/XVC format and mapping research:
 // emoose/xvdtool (GPL-2.0); no upstream source is incorporated here.
 // https://github.com/emoose/xvdtool

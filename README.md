@@ -131,4 +131,16 @@ Paths may be absolute or relative to the manifest's directory. Keep manifests an
 
 ## License
 
-GPL-3.0-only; see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for source provenance and attribution. Original assets, executable material, and content keys are not included.
+Original code authored for this project is available under the **MIT License**;
+see [LICENSE-MIT](LICENSE-MIT). This grant covers our original contributions,
+not third-party code or upstream-derived portions.
+
+The RPF9 code adapted from openRAGE in `src/rpf9_vendor/`, and any other
+upstream-derived portions, remain **GPL-3.0-only**. This includes the applicable
+upstream-derived texture geometry and tile patterns. The combined library as
+currently shipped remains GPL-3.0-only; [LICENSE](LICENSE) and the Cargo package
+license reflect those combined-work obligations. The MIT grant does not
+relicense third-party code or remove those obligations.
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for source provenance and
+attribution. Original assets, executable material, and content keys are not included.
