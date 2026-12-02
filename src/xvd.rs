@@ -705,22 +705,26 @@ impl XtsCipher {
     fn decrypt_unit(&self, data: &mut [u8], mut tweak: [u8; 16]) {
         debug_assert_eq!(data.len() % 16, 0);
         self.tweak_cipher.encrypt_block((&mut tweak).into());
-        for block in data.as_chunks_mut::<16>().0.iter_mut() {
-            for (value, mask) in block.iter_mut().zip(tweak) {
-                *value ^= mask;
+        // AES-NI can interleave independent rounds across eight blocks. A
+        // per-block decrypt call serializes those rounds and repeats dispatch.
+        // Scratch stays on the stack and is reused across the complete unit.
+        const BATCH: usize = 8;
+        let mut blocks = [aes::cipher::Block::<aes::Aes128>::default(); BATCH];
+        let mut masks = [0u128; BATCH];
+        let mut mask = u128::from_le_bytes(tweak);
+        for group in data.chunks_mut(16 * BATCH) {
+            let count = group.len() / 16;
+            for (i, input) in group.as_chunks::<16>().0.iter().enumerate() {
+                masks[i] = mask;
+                blocks[i].copy_from_slice(&(u128::from_le_bytes(*input) ^ mask).to_le_bytes());
+                // XTS uses a little-endian GF(2^128) polynomial. Shift a whole
+                // word and reduce without the old sixteen-byte carry loop.
+                mask = (mask << 1) ^ ((mask >> 127) * 0x87);
             }
-            self.data_cipher.decrypt_block((&mut *block).into());
-            for (value, mask) in block.iter_mut().zip(tweak) {
-                *value ^= mask;
-            }
-            let mut carry = 0;
-            for value in &mut tweak {
-                let next = *value >> 7;
-                *value = (*value << 1) | carry;
-                carry = next;
-            }
-            if carry != 0 {
-                tweak[0] ^= 0x87;
+            self.data_cipher.decrypt_blocks(&mut blocks[..count]);
+            for (i, output) in group.as_chunks_mut::<16>().0.iter_mut().enumerate() {
+                let decoded = u128::from_le_bytes(blocks[i].as_slice().try_into().unwrap());
+                *output = (decoded ^ masks[i]).to_le_bytes();
             }
         }
     }
@@ -1399,6 +1403,27 @@ mod tests {
             .iter()
             .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn xts_batch_matches_scalar_reference_at_boundaries() {
+        let key = test_key();
+        let cipher = XtsCipher::new(&key);
+        // Includes single blocks, partial batches, full batches, whole sectors,
+        // and an unaligned slice. The encryption reference retains bytewise
+        // polynomial multiplication and independent per-block AES calls.
+        for length in [0, 16, 32, 112, 128, 144, 240, 256, 512, 4096] {
+            let original: Vec<u8> = (0..length).map(|i| (i * 37 + 19) as u8).collect();
+            for tweak in [[0; 16], [0xff; 16], [0x87; 16]] {
+                let mut storage = vec![0xa5; length + 2];
+                storage[1..length + 1].copy_from_slice(&original);
+                encrypt_test_unit(&mut storage[1..length + 1], &key, tweak);
+                cipher.decrypt_unit(&mut storage[1..length + 1], tweak);
+                assert_eq!(&storage[1..length + 1], original);
+                assert_eq!(storage[0], 0xa5);
+                assert_eq!(storage[length + 1], 0xa5);
+            }
+        }
     }
 
     #[test]

@@ -7,8 +7,14 @@ description = "Bounded native Rust streaming readers for RPF9, XVD and XVC conta
 license = "GPL-3.0-only"
 publish = false
 
+[features]
+# AVX-512 implementations are opt-in. Use the native build helper to enable
+# the matching compiler target features for this machine and its dependencies.
+avx512 = ["dep:zlib-rs", "zlib-rs/avx512"]
+
 [dependencies]
-flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs", "runtime_detection"] }
+zlib-rs = { version = "0.6.9", default-features = false, features = ["std"], optional = true }
 aes = "0.8"
 sha2 = "0.10"
 ntfs = "0.4"

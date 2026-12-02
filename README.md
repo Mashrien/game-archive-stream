@@ -96,7 +96,36 @@ cargo run --release --example stream_rpf -- /path/to/archive.rpf /path/to/suppor
 # An optional final argument writes a new file without overwriting an existing file.
 ```
 
-Rust 2024, declared minimum 1.98; locally validated with Rust 1.99 on Linux. `flate2` uses the Rust `miniz_oxide` backend. AES, SHA-256, and NTFS dependencies are Rust implementations. `Cargo.lock` pins dependencies. No native compression library, platform SDK tool, or reference checkout is required at runtime. Windows execution remains unverified.
+Rust 2024, declared minimum 1.98; locally validated with Rust 1.99 on Linux. `flate2` uses the Rust `zlib-rs` backend with runtime CPU feature detection. AES, SHA-256, and NTFS dependencies are Rust implementations. `Cargo.lock` pins dependencies. No native compression library, platform SDK tool, or reference checkout is required at runtime. Windows execution remains unverified.
+
+## CPU acceleration
+
+Default builds remain portable. The Rust `zlib-rs` backend selects AVX2/BMI1/BMI2
+inflate and Adler-32 routines on supported x86 CPUs, with generic fallbacks.
+AES uses the `aes` crate's runtime AES-NI dispatch; XVD/XVC decrypts eight blocks
+at a time to expose independent AES rounds and uses whole-word XTS tweak updates.
+The existing SHA-256 dependency also detects supported CPU instructions.
+Memory copies and clearing remain standard Rust operations so the compiler and
+platform memory routines can choose their optimized implementations.
+
+For a release build specialized to the current machine:
+
+```sh
+./scripts/build-native.sh
+```
+
+This helper builds with `-C target-cpu=native` and `--features avx512` for the
+library and dependencies. On capable x86 machines, the optional backend includes
+AVX-512 checksum paths as well as AVX2/BMI paths. Enabling the Cargo feature alone
+does not force AVX-512 instructions: relevant compiler target features are also
+required. Other architectures use their supported backend paths.
+
+Native-build binaries must run only on CPUs supporting the instructions used at
+build time. Use ordinary `cargo build --release` for portable distribution.
+When consuming the library, the final application's release profile and compiler
+flags control optimization; build its dependency graph with the same flags for
+native specialization. Wider vectors are workload-dependent, not a promise of
+higher throughput. This change does not add read-helper threads or alter pool limits.
 
 ## Support and verification
 
